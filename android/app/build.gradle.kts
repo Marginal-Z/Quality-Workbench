@@ -2,12 +2,12 @@ plugins {
     id("com.android.application")
 }
 
-val geckoViewVersion = "162.0.20261204170453"
+val geckoViewVersion = "161.0.20261130185826"
 val signingStore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 
 android {
     namespace = "com.sharetronic.qualityworkbench"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.sharetronic.qualityworkbench"
