@@ -1,6 +1,12 @@
 .build/
 dist/
 runtime/
+.gradle/
+android/.gradle/
+android/local.properties
+android/**/build/
+android/**/*.jks
+android/**/*.keystore
 bin/
 obj/
 .vs/

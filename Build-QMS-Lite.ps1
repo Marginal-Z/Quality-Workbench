@@ -103,8 +103,8 @@ Get-ChildItem -LiteralPath $stageRoot -Force | Where-Object { $_.Name -ne 'runti
 }
 Set-Content -LiteralPath $onlineRuntimeVersion -Value 'latest' -Encoding utf8NoBOM
 
-$offlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Offline.zip'
-$onlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Online.zip'
+$offlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.8.0_win-x64_Offline.zip'
+$onlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.8.0_win-x64_Online.zip'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-ZipArchive $stageRoot $offlineArchive
 New-ZipArchive $onlineStageRoot $onlineArchive

@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -23,15 +25,160 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Build online and portable packages
+      - name: Build Windows packages
         shell: pwsh
         run: ./Build-QMS-Lite.ps1
 
-      - name: Upload packages
+      - name: Upload Windows online package
         uses: actions/upload-artifact@v7
         with:
-          name: QMS_Workbench_0.7.0_win-x64
-          path: dist/release/*.zip
+          name: qms-windows-online
+          path: dist/release/*_Online.zip
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload Windows offline package
+        uses: actions/upload-artifact@v7
+        with:
+          name: qms-windows-offline
+          path: dist/release/*_Offline.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  android-preview:
+    name: Build Android preview APKs
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 36 build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+
+      - name: Build ARM preview APKs
+        run: gradle --no-daemon -p android :app:assembleArm64Debug :app:assembleArmv7Debug
+
+      - name: Upload ARM64 preview APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: qms-android-arm64-preview
+          path: android/app/build/outputs/apk/arm64/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload ARMv7 preview APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: qms-android-armv7-preview
+          path: android/app/build/outputs/apk/armv7/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  android-release:
+    name: Build signed Android release APKs
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 36 build tools
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+
+      - name: Validate signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/qms-release.jks"
+          test -s "$RUNNER_TEMP/qms-release.jks"
+
+      - name: Build signed ARM APKs
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/qms-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon -p android :app:assembleArm64Release :app:assembleArmv7Release
+
+      - name: Upload signed ARM64 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: qms-android-release-arm64
+          path: android/app/build/outputs/apk/arm64/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload signed ARMv7 APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: qms-android-release-armv7
+          path: android/app/build/outputs/apk/armv7/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    needs:
+      - windows-x64
+      - android-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v7
+        with:
+          path: dist/release
+
+      - name: Publish Windows and Android packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/release/qms-windows-online/*.zip \
+            dist/release/qms-windows-offline/*.zip \
+            dist/release/qms-android-release-arm64/*.apk \
+            dist/release/qms-android-release-armv7/*.apk \
+            --title "QMS 质量工作台 $GITHUB_REF_NAME" \
+            --generate-notes

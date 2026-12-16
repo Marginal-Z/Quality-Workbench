@@ -9,7 +9,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <Version>0.7.0</Version>
+    <Version>0.8.0</Version>
     <WebView2SdkVersion>1.0.4402.50</WebView2SdkVersion>
     <AssemblyName>QMSBrowser</AssemblyName>
     <RootNamespace>Sharetronic.QMSBrowser</RootNamespace>

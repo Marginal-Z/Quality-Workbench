@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "QMS 轻量工作台",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "轻量 WebView2 工作台，自动处理 IQC、环保检测和 T100 同步。",
   "content_scripts": [
     {

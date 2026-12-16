@@ -1,0 +1,24 @@
+{
+  "manifest_version": 2,
+  "name": "QMS 质量工作台自动化",
+  "version": "0.8.0",
+  "description": "自动处理 IQC、环保检测和 T100 同步流程。",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "qms-workbench@sharetronic.com",
+      "strict_min_version": "120.0"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://qms.sharetronic.com/qms-pad-front/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://qms.sharetronic.com/qms-front/*"],
+      "js": ["sync.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
