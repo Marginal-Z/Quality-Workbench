@@ -1,62 +1,114 @@
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 $installRoot = Join-Path $env:LOCALAPPDATA 'Programs\Sharetronic\QMSLiteWorkbench'
-$extensionRoot = Join-Path $installRoot 'extension'
-$runtimeSource = Join-Path $PSScriptRoot 'runtime\MicrosoftEdgeWebView2Setup.exe'
-$runtimeTarget = Join-Path $installRoot 'runtime\MicrosoftEdgeWebView2Setup.exe'
-$runtimeId = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+$runtimeRoot = Join-Path $installRoot 'runtime'
+$runtimeStageRoot = Join-Path $installRoot 'runtime-new'
+$runtimeBackupRoot = Join-Path $installRoot 'runtime-old'
+$runtimeExecutable = Join-Path $runtimeRoot 'msedgewebview2.exe'
+$catalogUri = 'https://developer.microsoft.com/microsoft-edge/api/webview2'
 $installRootFull = [System.IO.Path]::GetFullPath($installRoot).TrimEnd('\') + '\'
 $runningApp = Get-Process -Name 'QMSBrowser' -ErrorAction SilentlyContinue | Where-Object {
     $_.Path -and $_.Path.StartsWith($installRootFull, [System.StringComparison]::OrdinalIgnoreCase)
 } | Select-Object -First 1
 if ($runningApp) { throw '请先关闭 QMS 轻量工作台，再运行安装或更新。' }
 
-function Get-WebView2RuntimeVersion {
-    $locations = @(
-        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$runtimeId",
-        "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$runtimeId"
-    )
-    foreach ($location in $locations) {
-        $entry = Get-ItemProperty -LiteralPath $location -Name 'pv' -ErrorAction SilentlyContinue
-        if ($entry -and $entry.pv -and $entry.pv -ne '0.0.0.0') { return [string]$entry.pv }
+function Reset-GeneratedRuntimeDirectory([string]$Path, [string]$ProjectInstallRoot) {
+    $fullRoot = [System.IO.Path]::GetFullPath($ProjectInstallRoot).TrimEnd('\') + '\'
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    if (-not $fullPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "拒绝清理安装目录以外的路径：$fullPath"
     }
-    return $null
+    if (Test-Path -LiteralPath $fullPath) { Remove-Item -LiteralPath $fullPath -Recurse -Force }
+    New-Item -ItemType Directory -Path $fullPath -Force | Out-Null
 }
 
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
-New-Item -ItemType Directory -Path $extensionRoot -Force | Out-Null
-New-Item -ItemType Directory -Path (Split-Path -Parent $runtimeTarget) -Force | Out-Null
+$installerFiles = @('Install-QMS-Lite.ps1', 'Install-QMS-Lite.bat', 'README.md')
+Get-ChildItem -LiteralPath $PSScriptRoot -Force | Where-Object { $_.Name -notin $installerFiles -and $_.Name -ne 'runtime' } | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $installRoot -Recurse -Force
+}
 
-$appFiles = @('QMSBrowser.exe', 'QMSBrowser.exe.config', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', 'workbench.html')
-foreach ($file in $appFiles) {
-    $source = Join-Path $PSScriptRoot $file
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "安装文件缺失：$file" }
-    Copy-Item -LiteralPath $source -Destination (Join-Path $installRoot $file) -Force
+if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'QMSBrowser.exe') -PathType Leaf)) {
+    throw '安装包缺少 QMSBrowser.exe，请重新下载构建产物。'
 }
-foreach ($file in @('manifest.json', 'content.js', 'sync.js')) {
-    $source = Join-Path $PSScriptRoot "extension\$file"
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "内置扩展文件缺失：$file" }
-    Copy-Item -LiteralPath $source -Destination (Join-Path $extensionRoot $file) -Force
+
+$packageRuntimeRoot = Join-Path $PSScriptRoot 'runtime'
+$packageRuntimeExecutable = Join-Path $packageRuntimeRoot 'msedgewebview2.exe'
+$versionFile = Join-Path $PSScriptRoot 'runtime.version'
+if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) { throw '安装包缺少 runtime.version。' }
+$versionMarker = (Get-Content -LiteralPath $versionFile -Raw).Trim()
+$desiredVersion = $versionMarker
+
+if (Test-Path -LiteralPath $packageRuntimeExecutable -PathType Leaf) {
+    if ($versionMarker -eq 'latest') { throw '离线包内核版本标记无效，请重新下载构建产物。' }
+    Reset-GeneratedRuntimeDirectory $runtimeStageRoot $installRoot
+    Get-ChildItem -LiteralPath $packageRuntimeRoot -Force | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $runtimeStageRoot -Recurse -Force
+    }
+} else {
+    Write-Host '正在检查 Microsoft WebView2 内核版本…' -ForegroundColor Cyan
+    $catalog = Invoke-RestMethod -Uri $catalogUri -TimeoutSec 90
+    $fixedRelease = if ($versionMarker -eq 'latest') {
+        $catalog | Select-Object -First 1
+    } else {
+        $catalog | Where-Object { $_.version -eq $versionMarker } | Select-Object -First 1
+    }
+    $fixedBuild = $fixedRelease.builds | Where-Object { $_.architecture -eq 'x64' } | Select-Object -First 1
+    if (-not $fixedRelease.version -or -not $fixedBuild.url) { throw 'Microsoft 暂无可下载的 WebView2 固定版运行时。请重新下载最新在线安装包后重试。' }
+    $desiredVersion = [string]$fixedRelease.version
+
+    $runtimeUri = [Uri]$fixedBuild.url
+    $expectedPackage = 'FixedVersionRuntime\.' + [regex]::Escape($desiredVersion) + '\.x64\.cab$'
+    if ($runtimeUri.Scheme -ne 'https' -or $runtimeUri.Host -ne 'msedge.sf.dl.delivery.mp.microsoft.com' -or $runtimeUri.AbsolutePath -notmatch $expectedPackage) {
+        throw "拒绝不受信任的 WebView2 下载地址：$($fixedBuild.url)"
+    }
+
+    Write-Host "正在从 Microsoft 下载独立浏览器内核 $desiredVersion，文件较大，请保持网络连接…" -ForegroundColor Cyan
+    Reset-GeneratedRuntimeDirectory $runtimeStageRoot $installRoot
+    $cabPath = Join-Path $env:TEMP "QMS-WebView2-FixedRuntime-$desiredVersion-x64.cab"
+    Invoke-WebRequest -Uri $runtimeUri.AbsoluteUri -OutFile $cabPath -TimeoutSec 1800
+    $expand = Join-Path $env:WINDIR 'System32\expand.exe'
+    & $expand $cabPath '-F:*' $runtimeStageRoot | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'WebView2 内核展开失败。请检查磁盘空间后重新运行安装程序。' }
+    Remove-Item -LiteralPath $cabPath -Force -ErrorAction SilentlyContinue
 }
-if (Test-Path -LiteralPath $runtimeSource -PathType Leaf) {
-    Copy-Item -LiteralPath $runtimeSource -Destination $runtimeTarget -Force
-} elseif (-not (Test-Path -LiteralPath $runtimeTarget -PathType Leaf)) {
-    Write-Host '正在从 Microsoft 下载 WebView2 Runtime 安装器…' -ForegroundColor Cyan
-    Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $runtimeTarget -TimeoutSec 300
-}
-$runtimeSignature = Get-AuthenticodeSignature -LiteralPath $runtimeTarget
+
+$stagedRuntimeExecutable = Join-Path $runtimeStageRoot 'msedgewebview2.exe'
+if (-not (Test-Path -LiteralPath $stagedRuntimeExecutable -PathType Leaf)) { throw 'WebView2 内核文件缺失，安装已停止。' }
+$runtimeSignature = Get-AuthenticodeSignature -LiteralPath $stagedRuntimeExecutable
 if ($runtimeSignature.Status -ne 'Valid' -or $runtimeSignature.SignerCertificate.Subject -notmatch 'Microsoft') {
-    throw 'WebView2 Runtime 安装器签名校验失败。'
+    throw 'WebView2 内核签名校验失败，已停止安装。请重新下载官方构建包。'
 }
 
-$runtimeVersion = Get-WebView2RuntimeVersion
-if (-not $runtimeVersion) {
-    Write-Host '正在安装 WebView2 Runtime。首次安装需要联网，安装完成后会由 Microsoft 自动更新。' -ForegroundColor Cyan
-    $installer = Start-Process -FilePath $runtimeTarget -ArgumentList @('/silent', '/install') -Wait -PassThru
-    if ($installer.ExitCode -notin @(0, 3010)) { throw "WebView2 Runtime 安装失败，退出代码：$($installer.ExitCode)" }
-    $runtimeVersion = Get-WebView2RuntimeVersion
-    if (-not $runtimeVersion) { throw '未检测到 WebView2 Runtime。请确认网络和 Windows 安装权限后重试。' }
+$currentVersion = if (Test-Path -LiteralPath $runtimeExecutable -PathType Leaf) {
+    [System.Diagnostics.FileVersionInfo]::GetVersionInfo($runtimeExecutable).FileVersion
+} else {
+    $null
 }
+if ($currentVersion -ne $desiredVersion) {
+    if (Test-Path -LiteralPath $runtimeBackupRoot) { Remove-Item -LiteralPath $runtimeBackupRoot -Recurse -Force }
+    if (Test-Path -LiteralPath $runtimeRoot) { Move-Item -LiteralPath $runtimeRoot -Destination $runtimeBackupRoot }
+    try {
+        Move-Item -LiteralPath $runtimeStageRoot -Destination $runtimeRoot
+        if (Test-Path -LiteralPath $runtimeBackupRoot) { Remove-Item -LiteralPath $runtimeBackupRoot -Recurse -Force }
+    } catch {
+        if (-not (Test-Path -LiteralPath $runtimeRoot) -and (Test-Path -LiteralPath $runtimeBackupRoot)) {
+            Move-Item -LiteralPath $runtimeBackupRoot -Destination $runtimeRoot
+        }
+        throw
+    }
+} elseif (Test-Path -LiteralPath $runtimeStageRoot) {
+    Remove-Item -LiteralPath $runtimeStageRoot -Recurse -Force
+}
+
+$icacls = Join-Path $env:WINDIR 'System32\icacls.exe'
+foreach ($packageSid in @('*S-1-15-2-2', '*S-1-15-2-1')) {
+    $permission = '{0}:(OI)(CI)(RX)' -f $packageSid
+    & $icacls $runtimeRoot '/grant' $permission | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw '无法设置浏览器内核的 Windows 应用容器读取权限。' }
+}
+[System.IO.File]::WriteAllText((Join-Path $installRoot 'runtime.version'), $desiredVersion, [System.Text.UTF8Encoding]::new($false))
 
 $appPath = Join-Path $installRoot 'QMSBrowser.exe'
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Sharetronic'
@@ -69,11 +121,12 @@ foreach ($shortcutPath in @(
     $shortcut = $shortcutShell.CreateShortcut($shortcutPath)
     $shortcut.TargetPath = $appPath
     $shortcut.WorkingDirectory = $installRoot
-    $shortcut.Description = '独立的 QMS 轻量浏览器工作台'
+    $shortcut.Description = '独立运行的 QMS 工作台浏览器'
     $shortcut.Save()
 }
 
-Write-Host "QMS 轻量工作台已安装，WebView2 Runtime $runtimeVersion。" -ForegroundColor Green
+$engineVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($runtimeExecutable).FileVersion
+Write-Host "QMS 轻量工作台已安装，内置 WebView2 $engineVersion；不使用系统安装的浏览器内核。" -ForegroundColor Green
 Write-Host "程序目录：$installRoot"
 Write-Host '桌面快捷方式已创建，即将启动。'
 Start-Process -FilePath $appPath -WorkingDirectory $installRoot

@@ -14,6 +14,7 @@ namespace Sharetronic.QMSBrowser
         [STAThread]
         private static void Main()
         {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new BrowserForm());
@@ -23,15 +24,18 @@ namespace Sharetronic.QMSBrowser
     internal sealed class BrowserForm : Form
     {
         private readonly WebView2 _view;
-        private readonly ToolStrip _toolbar;
-        private readonly ToolStripButton _back;
-        private readonly ToolStripButton _forward;
-        private readonly ToolStripButton _refresh;
-        private readonly ToolStripButton _home;
-        private readonly ToolStripButton _go;
-        private readonly ToolStripDropDownButton _extensions;
-        private readonly ToolStripTextBox _address;
-        private readonly ToolStripLabel _status;
+        private readonly Panel _toolbar;
+        private readonly TableLayoutPanel _navigation;
+        private readonly Button _back;
+        private readonly Button _forward;
+        private readonly Button _refresh;
+        private readonly Button _home;
+        private readonly Button _go;
+        private readonly Button _extensions;
+        private readonly TextBox _address;
+        private readonly ContextMenuStrip _extensionsMenu;
+        private readonly StatusStrip _statusStrip;
+        private readonly ToolStripStatusLabel _status;
         private readonly string _profilePath;
         private readonly string _extensionPath;
         private readonly string _homePath;
@@ -41,10 +45,12 @@ namespace Sharetronic.QMSBrowser
         {
             Text = "QMS 轻量工作台";
             StartPosition = FormStartPosition.CenterScreen;
-            Size = new Size(1360, 900);
-            MinimumSize = new Size(920, 620);
-            BackColor = Color.FromArgb(246, 248, 252);
-            Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
+            Size = new Size(1480, 960);
+            MinimumSize = new Size(1024, 680);
+            BackColor = Color.FromArgb(242, 246, 249);
+            Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
 
             string basePath = AppDomain.CurrentDomain.BaseDirectory;
             string dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Sharetronic", "QMSWorkbenchBrowser");
@@ -52,27 +58,82 @@ namespace Sharetronic.QMSBrowser
             _extensionPath = Path.Combine(basePath, "extension");
             _homePath = Path.Combine(basePath, "workbench.html");
 
-            _toolbar = new ToolStrip();
-            _toolbar.GripStyle = ToolStripGripStyle.Hidden;
-            _toolbar.Padding = new Padding(8, 5, 8, 5);
-            _toolbar.BackColor = Color.White;
-            _toolbar.RenderMode = ToolStripRenderMode.System;
+            _toolbar = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 62,
+                Padding = new Padding(12, 8, 12, 8),
+                BackColor = Color.FromArgb(32, 59, 74)
+            };
+            _navigation = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 7,
+                RowCount = 1,
+                BackColor = Color.FromArgb(32, 59, 74),
+                Margin = Padding.Empty
+            };
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 42F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 68F));
+            _navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 94F));
 
-            _back = new ToolStripButton("‹") { ToolTipText = "后退", Font = new Font("Segoe UI", 16F, FontStyle.Regular), DisplayStyle = ToolStripItemDisplayStyle.Text, Enabled = false, AutoSize = false, Width = 34 };
-            _forward = new ToolStripButton("›") { ToolTipText = "前进", Font = new Font("Segoe UI", 16F, FontStyle.Regular), DisplayStyle = ToolStripItemDisplayStyle.Text, Enabled = false, AutoSize = false, Width = 34 };
-            _refresh = new ToolStripButton("⟳") { ToolTipText = "刷新", Font = new Font("Segoe UI Symbol", 13F, FontStyle.Regular), DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false, Width = 34 };
-            _home = new ToolStripButton("工作台") { ToolTipText = "返回自动化工作台", DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false, Width = 66 };
-            _address = new ToolStripTextBox { AutoSize = false, Width = 720, Font = new Font("Microsoft YaHei UI", 10F), ToolTipText = "输入网址" };
-            _go = new ToolStripButton("打开") { DisplayStyle = ToolStripItemDisplayStyle.Text, AutoSize = false, Width = 52 };
-            _extensions = new ToolStripDropDownButton("扩展") { ToolTipText = "管理浏览器扩展" };
-            _status = new ToolStripLabel("QMS 轻量工作台");
-            _status.Alignment = ToolStripItemAlignment.Right;
-            _status.ForeColor = Color.FromArgb(95, 112, 139);
+            _back = CreateToolbarButton("←", "后退", false, 17F);
+            _forward = CreateToolbarButton("→", "前进", false, 17F);
+            _back.Enabled = false;
+            _forward.Enabled = false;
+            _refresh = CreateToolbarButton("↻", "刷新", false, 15F);
+            _home = CreateToolbarButton("工作台", "返回自动化工作台", false, 9.5F);
+            _address = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Margin = new Padding(5, 4, 7, 4),
+                Font = new Font("Segoe UI", 10.5F, FontStyle.Regular, GraphicsUnit.Point),
+                BorderStyle = BorderStyle.FixedSingle,
+                BackColor = Color.FromArgb(249, 251, 252),
+                ForeColor = Color.FromArgb(31, 49, 64),
+                AccessibleName = "网址栏",
+                AccessibleDescription = "输入网址后按 Enter 打开"
+            };
+            _go = CreateToolbarButton("打开", "打开输入的网址", true, 9.5F);
+            _extensions = CreateToolbarButton("扩展  ▾", "管理浏览器扩展", false, 9F);
+            _extensionsMenu = new ContextMenuStrip
+            {
+                Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Regular, GraphicsUnit.Point),
+                ShowImageMargin = false
+            };
+            _extensionsMenu.Opening += ExtensionsMenuOpening;
+            _statusStrip = new StatusStrip
+            {
+                Dock = DockStyle.Bottom,
+                SizingGrip = false,
+                BackColor = Color.FromArgb(246, 249, 251),
+                ForeColor = Color.FromArgb(65, 87, 103),
+                Padding = new Padding(12, 2, 12, 2)
+            };
+            _status = new ToolStripStatusLabel("工作台已就绪")
+            {
+                Spring = true,
+                TextAlign = ContentAlignment.MiddleLeft,
+                ForeColor = Color.FromArgb(48, 104, 87)
+            };
+            _statusStrip.Items.Add(_status);
 
-            _toolbar.Items.AddRange(new ToolStripItem[] { _back, _forward, _refresh, _home, new ToolStripSeparator(), _address, _go, _extensions, _status });
+            _navigation.Controls.Add(_back, 0, 0);
+            _navigation.Controls.Add(_forward, 1, 0);
+            _navigation.Controls.Add(_refresh, 2, 0);
+            _navigation.Controls.Add(_home, 3, 0);
+            _navigation.Controls.Add(_address, 4, 0);
+            _navigation.Controls.Add(_go, 5, 0);
+            _navigation.Controls.Add(_extensions, 6, 0);
+            _toolbar.Controls.Add(_navigation);
 
             _view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
             Controls.Add(_view);
+            Controls.Add(_statusStrip);
             Controls.Add(_toolbar);
 
             _back.Click += delegate { if (_view.CoreWebView2 != null && _view.CoreWebView2.CanGoBack) _view.CoreWebView2.GoBack(); };
@@ -80,7 +141,7 @@ namespace Sharetronic.QMSBrowser
             _refresh.Click += delegate { if (_view.CoreWebView2 != null) _view.CoreWebView2.Reload(); };
             _home.Click += delegate { NavigateHome(); };
             _go.Click += delegate { NavigateAddress(); };
-            _extensions.DropDownOpening += ExtensionsDropDownOpening;
+            _extensions.Click += delegate { _extensionsMenu.Show(_extensions, new Point(0, _extensions.Height)); };
             _address.KeyDown += AddressKeyDown;
             Shown += InitializeBrowser;
         }
@@ -99,11 +160,14 @@ namespace Sharetronic.QMSBrowser
                 Directory.CreateDirectory(_profilePath);
                 string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "QMS");
                 Directory.CreateDirectory(downloads);
+                string fixedRuntimePath = Path.Combine(basePath, "runtime");
+                if (!File.Exists(Path.Combine(fixedRuntimePath, "msedgewebview2.exe")))
+                    throw new FileNotFoundException("找不到随软件附带的浏览器内核。请重新下载完整离线包，或运行在线安装包完成内核下载。", fixedRuntimePath);
 
                 CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
                 options.AreBrowserExtensionsEnabled = true;
                 options.AdditionalBrowserArguments = "--disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
-                CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(null, _profilePath, options);
+                CoreWebView2Environment environment = await CoreWebView2Environment.CreateAsync(fixedRuntimePath, _profilePath, options);
                 await _view.EnsureCoreWebView2Async(environment);
 
                 CoreWebView2 core = _view.CoreWebView2;
@@ -136,7 +200,7 @@ namespace Sharetronic.QMSBrowser
             {
                 string message = ex.Message;
                 if (ex is WebView2RuntimeNotFoundException)
-                    message = "此电脑没有 Microsoft Edge WebView2 Runtime。请重新运行安装程序安装运行时，然后再打开工作台。\r\n\r\n" + ex.Message;
+                    message = "没有找到可用的应用内置 WebView2 内核。请重新运行 QMS 工作台安装程序修复应用目录；程序不会安装或依赖系统共享 Runtime。\r\n\r\n" + ex.Message;
                 MessageBox.Show(this, message, "QMS 轻量工作台启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
@@ -187,17 +251,41 @@ namespace Sharetronic.QMSBrowser
             }
         }
 
-        private async void ExtensionsDropDownOpening(object sender, EventArgs e)
+        private Button CreateToolbarButton(string text, string accessibleName, bool primary, float fontSize)
         {
-            _extensions.DropDownItems.Clear();
+            Color accent = Color.FromArgb(31, 111, 155);
+            Color chrome = Color.FromArgb(42, 77, 94);
+            Button button = new Button
+            {
+                Text = text,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(3, 2, 3, 2),
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false,
+                BackColor = primary ? accent : chrome,
+                ForeColor = Color.FromArgb(237, 245, 247),
+                Font = new Font(text == "←" || text == "→" || text == "↻" ? "Segoe UI Symbol" : "Microsoft YaHei UI", fontSize, FontStyle.Regular, GraphicsUnit.Point),
+                Cursor = Cursors.Hand,
+                AccessibleName = accessibleName,
+                TabStop = true
+            };
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.MouseOverBackColor = primary ? Color.FromArgb(24, 93, 132) : Color.FromArgb(52, 95, 115);
+            button.FlatAppearance.MouseDownBackColor = primary ? Color.FromArgb(19, 77, 110) : Color.FromArgb(61, 110, 129);
+            return button;
+        }
+
+        private async void ExtensionsMenuOpening(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            _extensionsMenu.Items.Clear();
             ToolStripMenuItem add = new ToolStripMenuItem("添加已解压扩展…");
             add.Click += AddExtensionClicked;
-            _extensions.DropDownItems.Add(add);
-            _extensions.DropDownItems.Add(new ToolStripSeparator());
+            _extensionsMenu.Items.Add(add);
+            _extensionsMenu.Items.Add(new ToolStripSeparator());
 
             if (_view.CoreWebView2 == null)
             {
-                _extensions.DropDownItems.Add(new ToolStripMenuItem("浏览器尚未就绪") { Enabled = false });
+                _extensionsMenu.Items.Add(new ToolStripMenuItem("浏览器尚未就绪") { Enabled = false });
                 return;
             }
 
@@ -206,7 +294,7 @@ namespace Sharetronic.QMSBrowser
                 var extensions = await _view.CoreWebView2.Profile.GetBrowserExtensionsAsync();
                 if (extensions.Count == 0)
                 {
-                    _extensions.DropDownItems.Add(new ToolStripMenuItem("暂无已安装扩展") { Enabled = false });
+                    _extensionsMenu.Items.Add(new ToolStripMenuItem("暂无已安装扩展") { Enabled = false });
                     return;
                 }
 
@@ -226,12 +314,12 @@ namespace Sharetronic.QMSBrowser
                         await extension.RemoveAsync();
                         SetStatus("已卸载扩展：" + extension.Name, Color.FromArgb(95, 112, 139));
                     }));
-                    _extensions.DropDownItems.Add(extensionMenu);
+                    _extensionsMenu.Items.Add(extensionMenu);
                 }
             }
             catch (Exception)
             {
-                _extensions.DropDownItems.Add(new ToolStripMenuItem("无法读取扩展列表") { Enabled = false });
+                _extensionsMenu.Items.Add(new ToolStripMenuItem("无法读取扩展列表") { Enabled = false });
                 SetStatus("扩展列表读取失败", Color.FromArgb(180, 55, 55));
             }
         }

@@ -8,7 +8,7 @@ if not errorlevel 1 (
   powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
 )
 if errorlevel 1 (
-  echo QMS lite workbench installation failed.
+  echo QMS 轻量工作台安装失败，请检查上方提示后重试。
   pause
   exit /b 1
 )

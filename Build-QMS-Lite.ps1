@@ -1,61 +1,109 @@
 param(
-    [string]$WebView2Version = '1.0.4402.50'
+    [string]$WebView2SdkVersion = '1.0.4402.50'
 )
 
 $ErrorActionPreference = 'Stop'
-$root = $PSScriptRoot
+$ProgressPreference = 'SilentlyContinue'
+$root = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
 $buildRoot = Join-Path $root '.build'
-$packageRoot = Join-Path $buildRoot "webview2\$WebView2Version"
-$nupkg = Join-Path $packageRoot "Microsoft.Web.WebView2.$WebView2Version.nupkg"
-$packageZip = Join-Path $packageRoot 'package.zip'
-$expandedPackage = Join-Path $packageRoot 'package'
-$distRoot = Join-Path $root 'dist\QMSLite'
-$extensionRoot = Join-Path $distRoot 'extension'
-$runtimeRoot = Join-Path $distRoot 'runtime'
-$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$runtimeCacheRoot = Join-Path $buildRoot 'webview2-fixed'
+$stageRoot = Join-Path $root 'dist\QMSLite'
+$onlineStageRoot = Join-Path $buildRoot 'online-package'
+$releaseRoot = Join-Path $root 'dist\release'
+$project = Join-Path $root 'QMSBrowser.csproj'
+$catalogUri = 'https://developer.microsoft.com/microsoft-edge/api/webview2'
 
-if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) { throw '需要 Windows x64 .NET Framework C# 编译器。' }
-New-Item -ItemType Directory -Path $packageRoot,$distRoot,$extensionRoot,$runtimeRoot -Force | Out-Null
+function Assert-WithinProject([string]$Path) {
+    $fullPath = [System.IO.Path]::GetFullPath($Path)
+    if (-not $fullPath.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to modify a path outside the project: $fullPath"
+    }
+    return $fullPath
+}
 
-if (-not (Test-Path -LiteralPath $nupkg -PathType Leaf)) {
-    $cachedNupkg = Join-Path $buildRoot "webview2\Microsoft.Web.WebView2.$WebView2Version.nupkg"
-    if (Test-Path -LiteralPath $cachedNupkg -PathType Leaf) {
-        Copy-Item -LiteralPath $cachedNupkg -Destination $nupkg -Force
-    } else {
-        $lowerVersion = $WebView2Version.ToLowerInvariant()
-        $packageUrl = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$lowerVersion/microsoft.web.webview2.$lowerVersion.nupkg"
-        Invoke-WebRequest -Uri $packageUrl -OutFile $nupkg -TimeoutSec 300
+function Reset-GeneratedDirectory([string]$Path) {
+    $fullPath = Assert-WithinProject $Path
+    if (Test-Path -LiteralPath $fullPath) {
+        Remove-Item -LiteralPath $fullPath -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $fullPath -Force | Out-Null
+}
+
+function New-ZipArchive([string]$SourceDirectory, [string]$ArchivePath) {
+    if (Test-Path -LiteralPath $ArchivePath) { Remove-Item -LiteralPath $ArchivePath -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $SourceDirectory,
+        $ArchivePath,
+        [System.IO.Compression.CompressionLevel]::Optimal,
+        $false
+    )
+}
+
+if (-not (Test-Path -LiteralPath $project -PathType Leaf)) { throw '找不到 QMSBrowser.csproj。' }
+Reset-GeneratedDirectory $stageRoot
+Reset-GeneratedDirectory $onlineStageRoot
+New-Item -ItemType Directory -Path $buildRoot,$runtimeCacheRoot,$releaseRoot -Force | Out-Null
+
+Write-Host '正在读取 Microsoft WebView2 固定版运行时目录…' -ForegroundColor Cyan
+$catalog = Invoke-RestMethod -Uri $catalogUri -TimeoutSec 90
+$fixedRelease = $catalog | Select-Object -First 1
+$fixedBuild = $fixedRelease.builds | Where-Object { $_.architecture -eq 'x64' } | Select-Object -First 1
+if (-not $fixedRelease.version -or -not $fixedBuild.url) { throw 'Microsoft WebView2 目录中没有可用的 x64 固定版运行时。' }
+$runtimeVersion = [string]$fixedRelease.version
+$runtimeUri = [Uri]$fixedBuild.url
+$expectedPackage = 'FixedVersionRuntime\.' + [regex]::Escape($runtimeVersion) + '\.x64\.cab$'
+if ($runtimeUri.Scheme -ne 'https' -or $runtimeUri.Host -ne 'msedge.sf.dl.delivery.mp.microsoft.com' -or $runtimeUri.AbsolutePath -notmatch $expectedPackage) {
+    throw "拒绝不受信任的 WebView2 下载地址：$($fixedBuild.url)"
+}
+
+$cabPath = Join-Path $runtimeCacheRoot "Microsoft.WebView2.FixedVersionRuntime.$runtimeVersion.x64.cab"
+$fixedRuntimeRoot = Join-Path $runtimeCacheRoot "runtime-$runtimeVersion"
+if (-not (Test-Path -LiteralPath $cabPath -PathType Leaf)) {
+    Write-Host "正在从 Microsoft 下载 WebView2 $runtimeVersion（运行时包较大）…" -ForegroundColor Cyan
+    Invoke-WebRequest -Uri $runtimeUri.AbsoluteUri -OutFile $cabPath -TimeoutSec 1800
+}
+if (-not (Test-Path -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe') -PathType Leaf)) {
+    New-Item -ItemType Directory -Path $fixedRuntimeRoot -Force | Out-Null
+    $expand = Join-Path $env:WINDIR 'System32\expand.exe'
+    & $expand $cabPath '-F:*' $fixedRuntimeRoot | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe') -PathType Leaf)) {
+        throw '展开 WebView2 固定版运行时失败。'
     }
 }
-Copy-Item -LiteralPath $nupkg -Destination $packageZip -Force
-Expand-Archive -LiteralPath $packageZip -DestinationPath $expandedPackage -Force
 
-$libraryRoot = Join-Path $expandedPackage 'lib\net462'
-$coreDll = Join-Path $libraryRoot 'Microsoft.Web.WebView2.Core.dll'
-$winFormsDll = Join-Path $libraryRoot 'Microsoft.Web.WebView2.WinForms.dll'
-$loaderDll = Join-Path $expandedPackage 'runtimes\win-x64\native\WebView2Loader.dll'
-foreach ($dependency in @($coreDll,$winFormsDll,$loaderDll)) {
-    if (-not (Test-Path -LiteralPath $dependency -PathType Leaf)) { throw "WebView2 SDK 文件缺失：$dependency" }
+$runtimeSignature = Get-AuthenticodeSignature -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe')
+if ($runtimeSignature.Status -ne 'Valid' -or $runtimeSignature.SignerCertificate.Subject -notmatch 'Microsoft') {
+    throw 'WebView2 固定版运行时签名校验失败。'
 }
 
-$exe = Join-Path $distRoot 'QMSBrowser.exe'
-& $csc /nologo /target:winexe /platform:x64 "/out:$exe" /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll "/r:$coreDll" "/r:$winFormsDll" (Join-Path $root 'QMSBrowser.cs')
-if ($LASTEXITCODE -ne 0) { throw 'C# 浏览器程序编译失败。' }
+Write-Host '正在发布自包含 Windows x64 工作台…' -ForegroundColor Cyan
+dotnet publish $project --configuration Release --runtime win-x64 --self-contained true --output $stageRoot "-p:WebView2SdkVersion=$WebView2SdkVersion"
+if ($LASTEXITCODE -ne 0) { throw 'QMS 工作台发布失败。' }
 
-Copy-Item -LiteralPath $coreDll,$winFormsDll,$loaderDll -Destination $distRoot -Force
-Copy-Item -LiteralPath (Join-Path $root 'QMSBrowser.exe.config'),(Join-Path $root 'workbench.html') -Destination $distRoot -Force
-Copy-Item -LiteralPath (Join-Path $root 'Install-QMS-Lite.ps1'),(Join-Path $root 'Install-QMS-Lite.bat'),(Join-Path $root 'README.md'),(Join-Path $root 'QMSBrowser.cs') -Destination $distRoot -Force
+$runtimeTarget = Join-Path $stageRoot 'runtime'
+New-Item -ItemType Directory -Path $runtimeTarget -Force | Out-Null
+Get-ChildItem -LiteralPath $fixedRuntimeRoot -Force | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $runtimeTarget -Recurse -Force
+}
+Set-Content -LiteralPath (Join-Path $stageRoot 'runtime.version') -Value $runtimeVersion -Encoding utf8NoBOM
+
+$extensionRoot = Join-Path $stageRoot 'extension'
+New-Item -ItemType Directory -Path $extensionRoot -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'manifest.json'),(Join-Path $root 'content.js'),(Join-Path $root 'sync.js') -Destination $extensionRoot -Force
-Copy-Item -LiteralPath (Join-Path $expandedPackage 'LICENSE.txt') -Destination (Join-Path $distRoot 'WebView2-LICENSE.txt') -Force
-Copy-Item -LiteralPath (Join-Path $expandedPackage 'NOTICE.txt') -Destination (Join-Path $distRoot 'WebView2-NOTICE.txt') -Force
+Copy-Item -LiteralPath (Join-Path $root 'Install-QMS-Lite.ps1'),(Join-Path $root 'Install-QMS-Lite.bat'),(Join-Path $root 'README.md'),(Join-Path $root 'WebView2-LICENSE.txt'),(Join-Path $root 'WebView2-NOTICE.txt') -Destination $stageRoot -Force
 
-$bootstrapper = Join-Path $buildRoot 'runtime\MicrosoftEdgeWebView2Setup.exe'
-if (-not (Test-Path -LiteralPath $bootstrapper -PathType Leaf)) {
-    $bootstrapper = Join-Path $runtimeRoot 'MicrosoftEdgeWebView2Setup.exe'
-    Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper -TimeoutSec 300
+$onlineRuntimeVersion = Join-Path $onlineStageRoot 'runtime.version'
+Get-ChildItem -LiteralPath $stageRoot -Force | Where-Object { $_.Name -ne 'runtime' } | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $onlineStageRoot -Recurse -Force
 }
-Copy-Item -LiteralPath $bootstrapper -Destination $runtimeRoot -Force
+Set-Content -LiteralPath $onlineRuntimeVersion -Value 'latest' -Encoding utf8NoBOM
 
-$archive = Join-Path $root 'QMS_轻量工作台浏览器_v0.6.0.zip'
-Compress-Archive -Path (Join-Path $distRoot '*') -DestinationPath $archive -CompressionLevel Optimal -Force
-Write-Host "已构建：$archive" -ForegroundColor Green
+$portableArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Portable.zip'
+$onlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Online.zip'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+New-ZipArchive $stageRoot $portableArchive
+New-ZipArchive $onlineStageRoot $onlineArchive
+
+Write-Host "离线便携包：$portableArchive" -ForegroundColor Green
+Write-Host "在线安装包：$onlineArchive" -ForegroundColor Green
+Write-Host "浏览器内核版本：$runtimeVersion" -ForegroundColor Green

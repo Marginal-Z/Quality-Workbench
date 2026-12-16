@@ -1,6 +1,9 @@
 .build/
 dist/
 runtime/
+bin/
+obj/
+.vs/
 QMS_独立浏览器安装包_v0.5.0/
 *.zip
 *.exe

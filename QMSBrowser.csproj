@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Version>0.7.0</Version>
+    <WebView2SdkVersion>1.0.4402.50</WebView2SdkVersion>
+    <AssemblyName>QMSBrowser</AssemblyName>
+    <RootNamespace>Sharetronic.QMSBrowser</RootNamespace>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="QMSBrowser.cs" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="$(WebView2SdkVersion)" />
+  </ItemGroup>
+</Project>
