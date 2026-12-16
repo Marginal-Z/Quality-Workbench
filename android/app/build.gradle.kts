@@ -33,6 +33,7 @@ android {
         if (signingStore != null) {
             create("release") {
                 storeFile = file(signingStore)
+                storeType = "PKCS12"
                 storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
                 keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
                 keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
