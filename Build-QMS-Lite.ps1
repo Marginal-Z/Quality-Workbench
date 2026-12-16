@@ -42,6 +42,7 @@ function New-ZipArchive([string]$SourceDirectory, [string]$ArchivePath) {
 if (-not (Test-Path -LiteralPath $project -PathType Leaf)) { throw '找不到 QMSBrowser.csproj。' }
 Reset-GeneratedDirectory $stageRoot
 Reset-GeneratedDirectory $onlineStageRoot
+Reset-GeneratedDirectory $releaseRoot
 New-Item -ItemType Directory -Path $buildRoot,$runtimeCacheRoot,$releaseRoot -Force | Out-Null
 
 Write-Host '正在读取 Microsoft WebView2 固定版运行时目录…' -ForegroundColor Cyan
@@ -57,21 +58,25 @@ if ($runtimeUri.Scheme -ne 'https' -or $runtimeUri.Host -ne 'msedge.sf.dl.delive
 }
 
 $cabPath = Join-Path $runtimeCacheRoot "Microsoft.WebView2.FixedVersionRuntime.$runtimeVersion.x64.cab"
-$fixedRuntimeRoot = Join-Path $runtimeCacheRoot "runtime-$runtimeVersion"
+$fixedRuntimeExtractRoot = Join-Path $runtimeCacheRoot "runtime-$runtimeVersion"
 if (-not (Test-Path -LiteralPath $cabPath -PathType Leaf)) {
     Write-Host "正在从 Microsoft 下载 WebView2 $runtimeVersion（运行时包较大）…" -ForegroundColor Cyan
     Invoke-WebRequest -Uri $runtimeUri.AbsoluteUri -OutFile $cabPath -TimeoutSec 1800
 }
-if (-not (Test-Path -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe') -PathType Leaf)) {
-    New-Item -ItemType Directory -Path $fixedRuntimeRoot -Force | Out-Null
+if (-not (Get-ChildItem -LiteralPath $fixedRuntimeExtractRoot -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+    Reset-GeneratedDirectory $fixedRuntimeExtractRoot
     $expand = Join-Path $env:WINDIR 'System32\expand.exe'
-    & $expand $cabPath '-F:*' $fixedRuntimeRoot | Out-Null
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe') -PathType Leaf)) {
+    $expandOutput = & $expand $cabPath '-F:*' $fixedRuntimeExtractRoot 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $expandOutput | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
         throw '展开 WebView2 固定版运行时失败。'
     }
 }
 
-$runtimeSignature = Get-AuthenticodeSignature -LiteralPath (Join-Path $fixedRuntimeRoot 'msedgewebview2.exe')
+$fixedRuntimeExecutable = Get-ChildItem -LiteralPath $fixedRuntimeExtractRoot -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $fixedRuntimeExecutable) { throw 'WebView2 固定版 CAB 中未找到 msedgewebview2.exe。' }
+$fixedRuntimeRoot = $fixedRuntimeExecutable.Directory.FullName
+$runtimeSignature = Get-AuthenticodeSignature -LiteralPath $fixedRuntimeExecutable.FullName
 if ($runtimeSignature.Status -ne 'Valid' -or $runtimeSignature.SignerCertificate.Subject -notmatch 'Microsoft') {
     throw 'WebView2 固定版运行时签名校验失败。'
 }
@@ -98,12 +103,12 @@ Get-ChildItem -LiteralPath $stageRoot -Force | Where-Object { $_.Name -ne 'runti
 }
 Set-Content -LiteralPath $onlineRuntimeVersion -Value 'latest' -Encoding utf8NoBOM
 
-$portableArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Portable.zip'
+$offlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Offline.zip'
 $onlineArchive = Join-Path $releaseRoot 'QMS_Workbench_0.7.0_win-x64_Online.zip'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-New-ZipArchive $stageRoot $portableArchive
+New-ZipArchive $stageRoot $offlineArchive
 New-ZipArchive $onlineStageRoot $onlineArchive
 
-Write-Host "离线便携包：$portableArchive" -ForegroundColor Green
+Write-Host "完整离线包：$offlineArchive" -ForegroundColor Green
 Write-Host "在线安装包：$onlineArchive" -ForegroundColor Green
 Write-Host "浏览器内核版本：$runtimeVersion" -ForegroundColor Green

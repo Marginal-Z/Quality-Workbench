@@ -7,7 +7,7 @@ Windows 10/11 x64 桌面工作台，内置自动化扩展和独立浏览器内�
 每次推送到 `main` 后，GitHub Actions 会在 Windows 构建机生成两个 ZIP。打开仓库的 **Actions**，进入最新的 **Build QMS Workbench** 运行记录，在 **Artifacts** 下载：
 
 - **Online**：软件包较小。解压后运行 `Install-QMS-Lite.bat`；安装器把固定版 WebView2 下载到软件自己的目录，不写入系统共享 Runtime。
-- **Portable**：包含完整浏览器内核，可离线安装和运行，文件会大很多。解压后运行 `Install-QMS-Lite.bat`，或直接运行 `QMSBrowser.exe`。
+- **Offline**：包含完整浏览器内核，可离线安装，文件会大很多。解压后运行 `Install-QMS-Lite.bat`；安装器会把整个工作台安装到当前用户目录。
 
 安装器创建桌面快捷方式，程序安装到 `%LOCALAPPDATA%\Programs\Sharetronic\QMSLiteWorkbench`。首次登录 QMS 后，登录会话保存在 `%LOCALAPPDATA%\Sharetronic\QMSWorkbenchBrowser\UserData`。不要分享该目录。
 
@@ -22,7 +22,7 @@ pwsh -NoProfile -File .\Build-QMS-Lite.ps1
 构建会从 Microsoft 官方 WebView2 目录获取当前固定版 x64 内核，再生成：
 
 - `dist\release\QMS_Workbench_0.7.0_win-x64_Online.zip`
-- `dist\release\QMS_Workbench_0.7.0_win-x64_Portable.zip`
+- `dist\release\QMS_Workbench_0.7.0_win-x64_Offline.zip`
 
 ## 自动化流程
 
@@ -36,4 +36,4 @@ pwsh -NoProfile -File .\Build-QMS-Lite.ps1
 
 便携包携带一个固定版 WebView2，不会随系统自动更新。每次 GitHub 构建都会从 Microsoft 官方目录选择最新固定版；要更新已安装的工作台，请关闭程序并运行新版包中的安装器。安装器会把新内核替换到应用目录，保留个人登录会话。
 
-WebView2 固定版完整内核超过 250 MB，因此 **Portable** ZIP 会明显大于 **Online** ZIP。Microsoft 的固定版分发说明还要求应用自行安排内核更新。[固定版分发说明](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution#the-fixed-version-runtime-distribution-mode)
+WebView2 固定版完整内核超过 250 MB，因此 **Offline** ZIP 会明显大于 **Online** ZIP。Microsoft 的固定版分发说明还要求应用自行安排内核更新。[固定版分发说明](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution#the-fixed-version-runtime-distribution-mode)

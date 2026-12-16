@@ -13,14 +13,24 @@ $runningApp = Get-Process -Name 'QMSBrowser' -ErrorAction SilentlyContinue | Whe
 } | Select-Object -First 1
 if ($runningApp) { throw '请先关闭 QMS 轻量工作台，再运行安装或更新。' }
 
-function Reset-GeneratedRuntimeDirectory([string]$Path, [string]$ProjectInstallRoot) {
-    $fullRoot = [System.IO.Path]::GetFullPath($ProjectInstallRoot).TrimEnd('\') + '\'
+function Assert-WithinInstallRoot([string]$Path) {
+    $fullRoot = [System.IO.Path]::GetFullPath($installRoot).TrimEnd('\') + '\'
     $fullPath = [System.IO.Path]::GetFullPath($Path)
     if (-not $fullPath.StartsWith($fullRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝清理安装目录以外的路径：$fullPath"
+        throw "拒绝访问安装目录以外的路径：$fullPath"
     }
+    return $fullPath
+}
+
+function Reset-GeneratedRuntimeDirectory([string]$Path) {
+    $fullPath = Assert-WithinInstallRoot $Path
     if (Test-Path -LiteralPath $fullPath) { Remove-Item -LiteralPath $fullPath -Recurse -Force }
     New-Item -ItemType Directory -Path $fullPath -Force | Out-Null
+}
+
+function Remove-InstallOwnedDirectory([string]$Path) {
+    $fullPath = Assert-WithinInstallRoot $Path
+    if (Test-Path -LiteralPath $fullPath) { Remove-Item -LiteralPath $fullPath -Recurse -Force }
 }
 
 New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
@@ -39,10 +49,11 @@ $versionFile = Join-Path $PSScriptRoot 'runtime.version'
 if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) { throw '安装包缺少 runtime.version。' }
 $versionMarker = (Get-Content -LiteralPath $versionFile -Raw).Trim()
 $desiredVersion = $versionMarker
+$runtimePayloadRoot = $runtimeStageRoot
 
 if (Test-Path -LiteralPath $packageRuntimeExecutable -PathType Leaf) {
     if ($versionMarker -eq 'latest') { throw '离线包内核版本标记无效，请重新下载构建产物。' }
-    Reset-GeneratedRuntimeDirectory $runtimeStageRoot $installRoot
+    Reset-GeneratedRuntimeDirectory $runtimeStageRoot
     Get-ChildItem -LiteralPath $packageRuntimeRoot -Force | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $runtimeStageRoot -Recurse -Force
     }
@@ -65,16 +76,22 @@ if (Test-Path -LiteralPath $packageRuntimeExecutable -PathType Leaf) {
     }
 
     Write-Host "正在从 Microsoft 下载独立浏览器内核 $desiredVersion，文件较大，请保持网络连接…" -ForegroundColor Cyan
-    Reset-GeneratedRuntimeDirectory $runtimeStageRoot $installRoot
+    Reset-GeneratedRuntimeDirectory $runtimeStageRoot
     $cabPath = Join-Path $env:TEMP "QMS-WebView2-FixedRuntime-$desiredVersion-x64.cab"
     Invoke-WebRequest -Uri $runtimeUri.AbsoluteUri -OutFile $cabPath -TimeoutSec 1800
     $expand = Join-Path $env:WINDIR 'System32\expand.exe'
-    & $expand $cabPath '-F:*' $runtimeStageRoot | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'WebView2 内核展开失败。请检查磁盘空间后重新运行安装程序。' }
+    $expandOutput = & $expand $cabPath '-F:*' $runtimeStageRoot 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $expandOutput | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
+        throw 'WebView2 内核展开失败。请检查磁盘空间后重新运行安装程序。'
+    }
     Remove-Item -LiteralPath $cabPath -Force -ErrorAction SilentlyContinue
+    $expandedRuntimeExecutable = Get-ChildItem -LiteralPath $runtimeStageRoot -Filter 'msedgewebview2.exe' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $expandedRuntimeExecutable) { throw 'CAB 中未找到 msedgewebview2.exe。请重新运行安装程序。' }
+    $runtimePayloadRoot = $expandedRuntimeExecutable.Directory.FullName
 }
 
-$stagedRuntimeExecutable = Join-Path $runtimeStageRoot 'msedgewebview2.exe'
+$stagedRuntimeExecutable = Join-Path $runtimePayloadRoot 'msedgewebview2.exe'
 if (-not (Test-Path -LiteralPath $stagedRuntimeExecutable -PathType Leaf)) { throw 'WebView2 内核文件缺失，安装已停止。' }
 $runtimeSignature = Get-AuthenticodeSignature -LiteralPath $stagedRuntimeExecutable
 if ($runtimeSignature.Status -ne 'Valid' -or $runtimeSignature.SignerCertificate.Subject -notmatch 'Microsoft') {
@@ -87,19 +104,22 @@ $currentVersion = if (Test-Path -LiteralPath $runtimeExecutable -PathType Leaf) 
     $null
 }
 if ($currentVersion -ne $desiredVersion) {
-    if (Test-Path -LiteralPath $runtimeBackupRoot) { Remove-Item -LiteralPath $runtimeBackupRoot -Recurse -Force }
-    if (Test-Path -LiteralPath $runtimeRoot) { Move-Item -LiteralPath $runtimeRoot -Destination $runtimeBackupRoot }
+    Remove-InstallOwnedDirectory $runtimeBackupRoot
+    if (Test-Path -LiteralPath (Assert-WithinInstallRoot $runtimeRoot)) {
+        Move-Item -LiteralPath (Assert-WithinInstallRoot $runtimeRoot) -Destination (Assert-WithinInstallRoot $runtimeBackupRoot)
+    }
     try {
-        Move-Item -LiteralPath $runtimeStageRoot -Destination $runtimeRoot
-        if (Test-Path -LiteralPath $runtimeBackupRoot) { Remove-Item -LiteralPath $runtimeBackupRoot -Recurse -Force }
+        Move-Item -LiteralPath (Assert-WithinInstallRoot $runtimePayloadRoot) -Destination (Assert-WithinInstallRoot $runtimeRoot)
+        Remove-InstallOwnedDirectory $runtimeBackupRoot
+        Remove-InstallOwnedDirectory $runtimeStageRoot
     } catch {
-        if (-not (Test-Path -LiteralPath $runtimeRoot) -and (Test-Path -LiteralPath $runtimeBackupRoot)) {
-            Move-Item -LiteralPath $runtimeBackupRoot -Destination $runtimeRoot
+        if (-not (Test-Path -LiteralPath (Assert-WithinInstallRoot $runtimeRoot)) -and (Test-Path -LiteralPath (Assert-WithinInstallRoot $runtimeBackupRoot))) {
+            Move-Item -LiteralPath (Assert-WithinInstallRoot $runtimeBackupRoot) -Destination (Assert-WithinInstallRoot $runtimeRoot)
         }
         throw
     }
 } elseif (Test-Path -LiteralPath $runtimeStageRoot) {
-    Remove-Item -LiteralPath $runtimeStageRoot -Recurse -Force
+    Remove-InstallOwnedDirectory $runtimeStageRoot
 }
 
 $icacls = Join-Path $env:WINDIR 'System32\icacls.exe'
