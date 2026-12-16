@@ -1,0 +1,15 @@
+.build/
+dist/
+runtime/
+QMS_独立浏览器安装包_v0.5.0/
+*.zip
+*.exe
+*.dll
+*.nupkg
+*.pdb
+*.user
+*.suo
+Install-QMS-Browser.*
+Launch-QMS-Browser.bat
+Start-QMS-Browser.ps1
+Update-QMS-Browser.*

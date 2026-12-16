@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>QMS 轻量工作台</title>
+  <style>
+    :root{color-scheme:light;--ink:#17243a;--muted:#66758d;--line:#e3e9f2;--blue:#315efb;--blue-dark:#244bd4;--green:#177a5b;--surface:#fff;--bg:#f5f7fb}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif;min-height:100vh}
+    .shell{max-width:1140px;margin:0 auto;padding:0 28px 42px}
+    header{height:78px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+    .brand{display:flex;align-items:center;gap:12px;font-size:16px;font-weight:750;letter-spacing:.01em}
+    .brand-mark{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;background:#e9efff;color:var(--blue)}
+    .brand-mark svg{width:21px;height:21px}
+    .session{display:flex;align-items:center;gap:8px;color:#56667d;font-size:13px}
+    .dot{width:8px;height:8px;border-radius:50%;background:#20a276;box-shadow:0 0 0 4px #e2f5ee}
+    main{padding-top:42px}
+    .eyebrow{font-size:12px;letter-spacing:.12em;color:var(--blue);font-weight:750;text-transform:uppercase}
+    h1{font-size:32px;line-height:1.25;letter-spacing:-.03em;margin:10px 0 10px}
+    .intro{margin:0;color:var(--muted);font-size:15px;line-height:1.8;max-width:680px}
+    .cards{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:30px}
+    .card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:0 8px 26px rgba(31,53,91,.045);min-height:290px;display:flex;flex-direction:column}
+    .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+    .number{font-size:12px;font-weight:750;color:#8290a6;letter-spacing:.1em}
+    .icon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:#edf2ff;color:var(--blue)}
+    .icon svg{width:22px;height:22px}
+    .card h2{font-size:20px;letter-spacing:-.02em;margin:17px 0 7px}
+    .card p{margin:0;color:var(--muted);font-size:13px;line-height:1.7}
+    .steps{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:18px 0 22px;color:#485a73;font-size:12px}
+    .step{background:#f2f5fa;border-radius:6px;padding:6px 8px}
+    .arrow{color:#a2aec0}
+    .action{margin-top:auto;min-height:46px;border:0;border-radius:9px;padding:0 15px;background:var(--blue);color:#fff;font-family:inherit;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;text-decoration:none;transition:background .15s,transform .15s}
+    .action:hover{background:var(--blue-dark);transform:translateY(-1px)}
+    .action svg{width:17px;height:17px}
+    .card.sync .icon{background:#e7f6f3;color:var(--green)}
+    .card.sync .action{background:#177a5b}
+    .card.sync .action:hover{background:#11664b}
+    .notice{margin-top:22px;padding:17px 19px;border:1px solid #dce5f3;background:#eef3fb;border-radius:12px;display:flex;gap:12px;align-items:flex-start}
+    .notice svg{flex:none;width:18px;height:18px;color:#4d6aa7;margin-top:1px}
+    .notice strong{font-size:13px;display:block;margin-bottom:4px}
+    .notice p{font-size:12px;color:#61718a;line-height:1.7;margin:0}
+    .setup{margin-top:17px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:17px 19px}
+    .setup summary{font-size:13px;font-weight:700;cursor:pointer}
+    .setup p{font-size:12px;line-height:1.7;color:var(--muted);margin:10px 0 8px}
+    code{font-family:Consolas,"Cascadia Code",monospace;font-size:12px;color:#334766;background:#f2f5fa;padding:8px 10px;border-radius:6px;display:block;overflow-wrap:anywhere;user-select:all}
+    footer{margin-top:23px;display:flex;justify-content:space-between;gap:16px;color:#8793a5;font-size:11px;line-height:1.6}
+    @media(max-width:740px){.shell{padding:0 18px 28px}header{height:68px}main{padding-top:30px}h1{font-size:27px}.cards{grid-template-columns:1fr}.card{min-height:270px}.session{font-size:11px}footer{flex-direction:column}}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V8.5L12 4l8 4.5V19H4Z"/><path d="M9 19v-6h6v6M8 9.5h.01M12 9.5h.01M16 9.5h.01" stroke-linecap="round"/></svg></span>
+        <span>QMS <span style="font-weight:500;color:#748198">轻量工作台</span></span>
+      </div>
+      <div class="session"><span class="dot"></span>独立浏览器配置</div>
+    </header>
+
+    <main>
+      <div class="eyebrow">SHARETRONIC · QUALITY OPERATIONS</div>
+      <h1>选择要运行的流程</h1>
+      <p class="intro">轻量桌面浏览器内置自动化扩展和专用登录配置。选择流程后会连续处理任务，运行期间可以切换到其他软件。</p>
+
+      <section class="cards" aria-label="自动化流程">
+        <article class="card">
+          <div class="card-top">
+            <span class="number">流程 01</span>
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 20 6v5c0 5-3.4 8.2-8 10-4.6-1.8-8-5-8-10V6l8-3Z"/><path d="m8.5 12 2.3 2.3 4.8-5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+          </div>
+          <h2>IQC 与环保检测逐单过账</h2>
+          <p>自动读取 QMS 我的任务并逐单处理。IQC 优先流转组长确认；环保检测只提交已有检测值且全部 PASS 的单据。</p>
+          <div class="steps"><span class="step">读取待办</span><span class="arrow">›</span><span class="step">逐项核对</span><span class="arrow">›</span><span class="step">提交并确认结果</span></div>
+          <a class="action" href="https://qms.sharetronic.com/qms-pad-front/login?qmsWorkbenchAuto=post">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>启动逐单过账
+          </a>
+        </article>
+
+        <article class="card sync">
+          <div class="card-top">
+            <span class="number">流程 02</span>
+            <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 7v5h-5M4 17v-5h5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.7 9A7 7 0 0 1 18 6l2 2M4 16l2 2a7 7 0 0 0 12.3-3" stroke-linecap="round"/></svg></span>
+          </div>
+          <h2>T100 分批同步</h2>
+          <p>自动筛选泰国协创与“同步T100”节点，每批最多 5 条；确认结果后继续，失败时逐条重试并记录跳过项。</p>
+          <div class="steps"><span class="step">自动筛选</span><span class="arrow">›</span><span class="step">每批最多 5 条</span><span class="arrow">›</span><span class="step">确认后续批</span></div>
+          <a class="action" href="https://qms.sharetronic.com/qms-front/iqc/iqcDocuments?qmsWorkbenchAuto=sync">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>启动 T100 同步
+          </a>
+        </article>
+      </section>
+
+      <aside class="notice">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01" stroke-linecap="round"/></svg>
+        <div><strong>运行方式</strong><p>首次使用需登录 QMS。开始后保持浏览器开启即可切换到其他软件；关闭浏览器、电脑睡眠或网络断开时，任务会暂停。提交结果不明确或数据不完整时会停下或跳过，不会伪造检测值。</p></div>
+      </aside>
+
+      <details class="setup">
+        <summary>浏览器与扩展</summary>
+        <p>程序使用 Windows WebView2 Runtime，安装包本身很小；自动化扩展已内置，也可通过顶部“扩展”菜单加载其他兼容的已解压扩展。首次使用时登录 QMS，登录数据保存在本机独立配置中。</p>
+      </details>
+      <footer><span>QMS 本地自动化 · 使用当前账号的登录会话</span><span>请核对待办范围；环保检测数据由检验人员在 QMS 中录入。</span></footer>
+    </main>
+  </div>
+</body>
+</html>
