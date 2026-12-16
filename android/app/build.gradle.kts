@@ -7,7 +7,7 @@ val signingStore = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 
 android {
     namespace = "com.sharetronic.qualityworkbench"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.sharetronic.qualityworkbench"
