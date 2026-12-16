@@ -1,6 +1,10 @@
 package com.sharetronic.qualityworkbench;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -33,6 +37,9 @@ public final class MainActivity extends Activity {
     private static final int INK = Color.rgb(32, 47, 59);
     private static final int MUTED = Color.rgb(111, 127, 140);
     private static GeckoRuntime geckoRuntime;
+    private static final String PREFS = "qms-workbench";
+    private static final String PREF_BACKGROUND_ENABLED = "background-enabled";
+    private static final String PREF_NOTIFICATION_ASKED = "notification-permission-asked";
 
     private GeckoView browser;
     private GeckoSession session;
@@ -50,6 +57,9 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(NAVY);
         buildBrowserUi();
         startGecko();
+        if (getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_BACKGROUND_ENABLED, true)) {
+            startBackgroundKeepAlive();
+        }
     }
 
     private void buildBrowserUi() {
@@ -173,11 +183,40 @@ public final class MainActivity extends Activity {
 
     private void showMenu(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
+        boolean backgroundEnabled = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_BACKGROUND_ENABLED, true);
+        menu.getMenu().add(backgroundEnabled ? "关闭后台保持" : "开启后台保持")
+                .setOnMenuItemClickListener(item -> {
+                    setBackgroundKeepAlive(!backgroundEnabled);
+                    return true;
+                });
         menu.getMenu().add("QMS 登录与 IQC 自动过账").setOnMenuItemClickListener(item -> { load(QMS_LOGIN + "?qmsWorkbenchAuto=post"); return true; });
         menu.getMenu().add("环保检测自动过账").setOnMenuItemClickListener(item -> { load(QMS_ENVIRONMENT + "?qmsWorkbenchAuto=post"); return true; });
         menu.getMenu().add("泰国协创 T100 同步").setOnMenuItemClickListener(item -> { load(QMS_ENVIRONMENT + "?qmsWorkbenchAuto=sync"); return true; });
         menu.getMenu().add("QMS 登录页").setOnMenuItemClickListener(item -> { load(QMS_LOGIN); return true; });
         menu.show();
+    }
+
+    private void setBackgroundKeepAlive(boolean enabled) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_BACKGROUND_ENABLED, enabled).apply();
+        if (enabled) {
+            startBackgroundKeepAlive();
+            Toast.makeText(this, "后台保持已开启；系统通知栏可停止", Toast.LENGTH_SHORT).show();
+        } else {
+            stopService(new Intent(this, BackgroundAutomationService.class));
+            Toast.makeText(this, "后台保持已关闭", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void startBackgroundKeepAlive() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                && !getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(PREF_NOTIFICATION_ASKED, false)) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(PREF_NOTIFICATION_ASKED, true).apply();
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 7001);
+        }
+        Intent intent = new Intent(this, BackgroundAutomationService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
+        else startService(intent);
     }
 
     private void load(String value) {
