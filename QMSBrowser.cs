@@ -160,7 +160,7 @@ namespace Sharetronic.QMSBrowser
                 Directory.CreateDirectory(_profilePath);
                 string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "QMS");
                 Directory.CreateDirectory(downloads);
-                string fixedRuntimePath = Path.Combine(basePath, "runtime");
+                string fixedRuntimePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime");
                 if (!File.Exists(Path.Combine(fixedRuntimePath, "msedgewebview2.exe")))
                     throw new FileNotFoundException("找不到随软件附带的浏览器内核。请重新下载完整离线包，或运行在线安装包完成内核下载。", fixedRuntimePath);
 
